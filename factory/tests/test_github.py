@@ -252,6 +252,9 @@ class RepoTests(Base):
         self.assertIn("pnpm.cjs", cmd)
         self.assertIn(str((d / "bin").resolve()), cmd)  # Node 22 is first on PATH for every script pnpm runs
         self.assertIn("pnpm.cjs", (shim / "pnpm").read_text())
+        # a plain `node` (and tools that spawn it, like `npx vitest`) is Node 22 too
+        self.assertIn(str((d / "bin").resolve()), (shim / "node.cmd").read_text())
+        self.assertIn((d / "bin").resolve().as_posix(), (shim / "node").read_text())
         self.assertIsNone(github.local_node22(self.root / "nowhere"))
 
     def test_a_missing_local_node_22_is_installed_once_and_a_failed_install_falls_back_to_npx(self):

@@ -361,6 +361,9 @@ def ensure_pnpm_shim(workdir: str | Path, repo: str | Path | None = None) -> Pat
         cjs = loc / "node_modules" / "pnpm" / "bin" / "pnpm.cjs"
         (d / "pnpm.cmd").write_text(f'@echo off\r\nset "PATH={loc / "bin"};%PATH%"\r\n"{node}" "{cjs}" %*\r\n', encoding="utf-8")
         (d / "pnpm").write_text(f'#!/bin/sh\nPATH="{(loc / "bin").as_posix()}:$PATH" exec "{node.as_posix()}" "{cjs.as_posix()}" "$@"\n', encoding="utf-8")
+        # a plain `node` (and every tool that spawns it, e.g. `npx vitest`) must also be Node 22, not the machine's newer one
+        (d / "node.cmd").write_text(f'@echo off\r\n"{node}" %*\r\n', encoding="utf-8")
+        (d / "node").write_text(f'#!/bin/sh\nexec "{node.as_posix()}" "$@"\n', encoding="utf-8")
     else:
         (d / "pnpm.cmd").write_text(f"@echo off\r\n{PNPM_NPX} %*\r\n", encoding="utf-8")
         (d / "pnpm").write_text(f'#!/bin/sh\nexec {PNPM_NPX} "$@"\n', encoding="utf-8")
