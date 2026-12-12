@@ -1,0 +1,46 @@
+# Ctrl+Alt+Build
+# Each run's application repo and worktrees are their own git repositories.
+workspace/runs/*/app/
+workspace/runs/*/worktrees/
+workspace/runs/*/.factory.lock
+workspace/runs/*/*.tmp
+workspace/control/inbox/.*.tmp
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local-only Claude Code settings
+.claude/settings.local.json
+
+# Workflow v4 job worktrees (separate git working directories)
+workspace/worktrees/
+
+# Workflow v4 runtime data (job state holds absolute paths and the requirement text)
+factory/jobs/
+factory/knowledge/
+factory/github/
+factory/board.json
+factory/history/
+factory/.board.lock
+
+# Secrets and organiser material: never commit
+buildathonLLM.txt
+*.key
+.env
+.env.*
+Buildathon-LLM-access-team-guide.pdf
+
+# practice run (sample repo + scratch factory)
+workspace/demo/
+workspace/demo-mock/
+workspace/demo-groq/
+workspace/demo-claude/
+
+# Never commit: keys, tokens, registry config, certificates, organiser PDFs (they can hold tokens)
+*.pdf
+*.pem
+id_*
+.npmrc
+workspace/

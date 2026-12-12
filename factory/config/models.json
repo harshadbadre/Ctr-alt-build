@@ -1,0 +1,106 @@
+{
+  "_doc": "Orchestrator-owned. Which model each agent uses. Change it from the dashboard (Model Management -> request -> Orchestrator applies it) or by asking the Orchestrator. Agent .md files never hard-code a model, so changing this needs no edits to agents or the skill.",
+  "providers": {
+    "claude-code": {
+      "label": "Claude Code subagents (Anthropic)",
+      "mechanism": "The Orchestrator passes the model as the Agent tool's per-invocation `model` parameter; 'inherit' means the parameter is omitted.",
+      "models": [
+        {
+          "id": "inherit",
+          "label": "Inherit (session default)"
+        },
+        {
+          "id": "opus",
+          "label": "Opus (alias)"
+        },
+        {
+          "id": "sonnet",
+          "label": "Sonnet (alias)"
+        },
+        {
+          "id": "haiku",
+          "label": "Haiku (alias)"
+        },
+        {
+          "id": "fable",
+          "label": "Fable (alias)"
+        }
+      ],
+      "models_source": "The `model` enum of the Claude Code Agent tool in Claude Code 2.1.319 (opus, sonnet, haiku, fable) plus inherit, per code.claude.com/docs/en/sub-agents.",
+      "requires": {
+        "command": "claude"
+      }
+    }
+  },
+  "default": {
+    "provider": "claude-code",
+    "model": "inherit"
+  },
+  "agents": {
+    "product-discovery": null,
+    "business-analyst": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "ui-ux": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "product-ux-reviewer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "qa": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "builder": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "frontend-developer": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "backend-developer": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "frontend-reviewer": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "backend-reviewer": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "pull-request-reviewer": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "learning-agent": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    }
+  },
+  "factory_defaults": {
+    "default": {
+      "provider": "claude-code",
+      "model": "inherit"
+    },
+    "agents": {
+      "product-discovery": null,
+      "business-analyst": null,
+      "ui-ux": null,
+      "product-ux-reviewer": null,
+      "qa": null,
+      "builder": null,
+      "frontend-developer": null,
+      "backend-developer": null,
+      "frontend-reviewer": null,
+      "backend-reviewer": null,
+      "pull-request-reviewer": null,
+      "learning-agent": null
+    }
+  }
+}

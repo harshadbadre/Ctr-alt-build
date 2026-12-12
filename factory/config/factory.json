@@ -1,0 +1,34 @@
+{
+  "_doc": "Orchestrator-owned factory settings. retry_limit = failed attempts allowed per review loop before escalation. repositories: where each run's frontend and backend git repositories live - null path = a new repository inside the run folder (application/<name>); a path (may contain {run_id}) = use that existing repository or create a new one there. lessons_per_invocation = max knowledge-base lessons given to one agent call.",
+  "retry_limit": 3,
+  "main_branch": "main",
+  "check_timeout_seconds": 900,
+  "lessons_per_invocation": 5,
+  "repositories": {
+    "frontend": {
+      "path": null,
+      "main_branch": "main"
+    },
+    "backend": {
+      "path": null,
+      "main_branch": "main"
+    }
+  },
+  "qa_review_rounds": 3,
+  "max_agent_attempts": 3,
+  "target_branch": "main",
+  "runtime_mode": "development",
+  "forbidden_models": [
+    "claude",
+    "opus",
+    "sonnet",
+    "haiku",
+    "fable",
+    "anthropic"
+  ],
+  "git_identity": {
+    "name": "Ctrl+Alt+Build",
+    "email": "ctrl-alt-build@users.noreply.invalid"
+  },
+  "heartbeat_seconds": 60
+}

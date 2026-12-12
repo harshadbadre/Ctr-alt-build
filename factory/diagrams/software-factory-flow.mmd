@@ -1,0 +1,110 @@
+%% Ctrl+Alt+Build v3 - story-by-story software factory flow. Rules: factory/workflow.md
+flowchart TD
+    START([Human problem statement])
+
+    PD["1 - DISCOVERY<br/>Product Discovery Agent<br/>confirmed / assumptions / questions"]
+    CLAR{{"Human answers open questions"}}
+    BA["2 - REQUIREMENTS<br/>Business Analyst<br/>BRD + user stories"]
+
+    subgraph P3["3 - Design and QA preparation, once for the whole backlog"]
+        direction LR
+        subgraph TA["Track A - design"]
+            UX["UI/UX Designer<br/>flows, wireframes, HTML mockups"]
+            PUX{"Product and UX Reviewer<br/>PASS / CHANGES_REQUIRED"}
+        end
+        subgraph TB["Track B - QA preparation"]
+            QAA["QA Agent<br/>scenarios, test cases, risk coverage"]
+        end
+    end
+
+    CMD{{"Human: work on next story"}}
+
+    subgraph P4["4 - Story execution, one story at a time"]
+        SEL["Orchestrator selects next eligible story<br/>priority, dependencies delivered"]
+        BLD["Builder decomposes the story into tasks"]
+        WTM["Git Worktree Manager - deterministic<br/>worktree per branch, right repository"]
+        subgraph FE["Frontend repository"]
+            FED["Frontend Developer"]
+            FER{"Frontend Reviewer"}
+        end
+        subgraph BE["Backend repository"]
+            BED["Backend Developer"]
+            BER{"Backend Reviewer"}
+        end
+        PRR{"PR Review<br/>5-point rubric, only 5/5 merges"}
+    end
+
+    INT{"5 - INTEGRATION<br/>merge FE + BE, build + smoke tests"}
+    QAF{"6 - FINAL QA<br/>verify the story's acceptance criteria"}
+    FIX["Fix loop - fix/* branch"]
+    G2{{"7 - DELIVERY<br/>human final approval of the story"}}
+    MORE{"More stories pending?"}
+    DONE([Run COMPLETE])
+
+    subgraph P8["Outside the main flow - factory memory"]
+        LRN["Learning Agent<br/>proposes evidence-backed lessons"]
+        KB[("Knowledge base<br/>validated, human-approved, versioned")]
+    end
+
+    START --> PD
+    PD -->|open questions| CLAR
+    CLAR -->|answers| PD
+    PD --> BA
+    BA --> UX
+    BA --> QAA
+    UX --> PUX
+    PUX -->|CHANGES_REQUIRED| UX
+    QAA -->|requirement gaps| BA
+    PUX -->|PASS| CMD
+    QAA -->|ready| CMD
+    CMD --> SEL
+    SEL --> BLD
+    BLD --> WTM
+    WTM --> FED
+    WTM --> BED
+    FED --> FER
+    BED --> BER
+    FER -->|FAIL| FED
+    BER -->|FAIL| BED
+    FER -->|PASS| PRR
+    BER -->|PASS| PRR
+    PRR -->|below 5/5| FED
+    PRR -->|below 5/5| BED
+    PRR -->|all planned branches merged| INT
+    INT -->|fail| FIX
+    INT -->|pass| QAF
+    QAF -->|fail| FIX
+    FIX --> WTM
+    QAF -->|pass| G2
+    G2 -->|changes| FIX
+    G2 -->|approve or reject| MORE
+    MORE -->|yes - wait for the human| CMD
+    MORE -->|no| DONE
+    G2 -.->|after a delivery| LRN
+    DONE -.-> LRN
+    LRN -->|kb-ingest + human approval| KB
+    KB -.->|relevant lessons only| PD
+    KB -.-> UX
+    KB -.-> BLD
+
+    classDef human fill:#fff4d6,stroke:#d99a00,stroke-width:2px,color:#3d2c00
+    classDef gate fill:#ffe1d6,stroke:#e0532b,stroke-width:3px,color:#4a1405
+    classDef agent fill:#dbeafe,stroke:#2563eb,color:#0b2a66
+    classDef review fill:#ede4ff,stroke:#7c3aed,color:#2e1065
+    classDef qa fill:#d5f5ef,stroke:#0f9d84,color:#06392f
+    classDef git fill:#dcfce7,stroke:#16a34a,color:#0b3d1d
+    classDef orch fill:#e5e7eb,stroke:#4b5563,color:#111827
+    classDef done fill:#16a34a,stroke:#0b3d1d,color:#ffffff
+    classDef warn fill:#fee2e2,stroke:#dc2626,stroke-dasharray:4 3,color:#450a0a
+    classDef mem fill:#fdf2ff,stroke:#c026d3,color:#4a044e
+
+    class START,CLAR human
+    class CMD,G2 gate
+    class PD,BA,UX,BLD,FED,BED agent
+    class PUX,FER,BER,PRR review
+    class QAA,QAF qa
+    class WTM git
+    class SEL,INT,MORE orch
+    class DONE done
+    class FIX warn
+    class LRN,KB mem

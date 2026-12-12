@@ -1,0 +1,103 @@
+{
+  "_doc": "Central model configuration for workflow v4 (jobctl). Agent files never hard-code a model: the Orchestrator reads this file and passes the model on each Agent call. A missing or unsupported entry is a configuration error - models are never switched silently. Phase 5 adds the OpenCode provider. Profiles: `profiles.<name>.agents.<agent>` overrides the model of one agent for that profile; when empty every agent uses the model in the profile's default_model_env. The headless driver (factoryd) always uses the `openai-compatible` profile.",
+  "providers": {
+    "claude-code": {
+      "label": "Claude Code subagents (Anthropic)",
+      "models": [
+        {
+          "id": "inherit",
+          "label": "Inherit (session default)"
+        },
+        {
+          "id": "opus",
+          "label": "Opus (alias)"
+        },
+        {
+          "id": "sonnet",
+          "label": "Sonnet (alias)"
+        },
+        {
+          "id": "haiku",
+          "label": "Haiku (alias)"
+        },
+        {
+          "id": "fable",
+          "label": "Fable (alias)"
+        }
+      ],
+      "requires": {
+        "command": "claude"
+      }
+    },
+    "openai-compatible": {
+      "label": "Any OpenAI-compatible endpoint (free tier or open-weight model)",
+      "models": "*",
+      "requires": {
+        "env": [
+          "FACTORY_LLM_BASE_URL",
+          "FACTORY_LLM_MODEL"
+        ]
+      },
+      "note": "URL, key and default model come from FACTORY_LLM_BASE_URL, FACTORY_LLM_API_KEY, FACTORY_LLM_MODEL. The key is never stored in any file."
+    }
+  },
+  "agents": {
+    "planner": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "qa-analyser": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "qa-reviewer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "builder": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "frontend-developer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "backend-developer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "test-automation-developer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "documentation-developer": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "qa-execution": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    },
+    "verification": {
+      "provider": "claude-code",
+      "model": "opus"
+    },
+    "self-learning-brain": {
+      "provider": "claude-code",
+      "model": "sonnet"
+    }
+  },
+  "profiles": {
+    "openai-compatible": {
+      "provider": "openai-compatible",
+      "default_model_env": "FACTORY_LLM_MODEL",
+      "agents": {}
+    },
+    "claude-code": {
+      "provider": "claude-code",
+      "default_model_env": "FACTORY_LLM_MODEL",
+      "agents": {},
+      "note": "Headless Claude Code with the user's own login. For development and verification only: refused in buildathon mode."
+    }
+  }
+}

@@ -1,0 +1,2 @@
+# The Ctrl+Alt+Build dashboard uses only the Python standard library (Python 3.10+).
+# Nothing to install - run:  python factory/dashboard/app.py
