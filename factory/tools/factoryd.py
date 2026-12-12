@@ -278,6 +278,7 @@ class Driver:
         ident = jobctl.settings().get("git_identity") or {"name": "Ctrl+Alt+Build", "email": "ctrl-alt-build@users.noreply.invalid"}
         env = {"GIT_AUTHOR_NAME": ident["name"], "GIT_AUTHOR_EMAIL": ident["email"],
                "GIT_COMMITTER_NAME": ident["name"], "GIT_COMMITTER_EMAIL": ident["email"]}
+        env.update(self.agent_env(ctx))
         box = adapters.Sandbox(wd, roots, self.write_check(agent, wt_path), self.shell_check(agent), env,
                                secrets=[os.environ.get(k) for k in adapters.SECRET_ENV])
         log = self.jdir / "logs" / f"{ctx['inv']}-{agent}.transcript.jsonl"
@@ -299,6 +300,17 @@ class Driver:
                                     "cached_tokens": u["cached_tokens"], "timestamp": jobctl.now(),
                                     "duration": u["duration"], "status": u["status"], "cost": None,
                                     "invocation": ctx["inv"]}) + "\n")
+
+    def agent_env(self, ctx: dict) -> dict:
+        """Extra environment for one agent. FACTORY_TEST_DB_TEMPLATE (e.g. postgres://u:p@localhost:5432/app_{name}_test) gives each
+        developer its OWN test database, named after its branch, so developers running the repository's database tests at the same
+        time (--parallel 2) cannot reset each other's data."""
+        tpl = os.environ.get("FACTORY_TEST_DB_TEMPLATE")
+        wt = ctx.get("wt")
+        if not tpl or not wt or "{name}" not in tpl:
+            return {}
+        slug = re.sub(r"[^a-z0-9]+", "_", str(wt["branch"]).lower()).strip("_")[:40] or "dev"
+        return {"TEST_DATABASE_URL": tpl.replace("{name}", slug)}
 
     def with_lessons(self, ctx: dict, brief: str) -> str:
         """Add the best lessons learned in earlier runs to this agent's brief (advice only; never touches the skill)."""

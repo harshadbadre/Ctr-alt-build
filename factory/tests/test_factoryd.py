@@ -299,6 +299,21 @@ class DriverEndToEnd(unittest.TestCase):
         self.assertEqual([r["job"] for r in s2.results], [job])
         self.assertEqual(jobctl.read_json(jobctl.job_dir(job) / "state.json")["status"], "COMPLETED")
 
+    def test_each_developer_can_get_its_own_test_database(self):
+        d = self.driver()
+        tpl = "postgres://u:p@localhost:5432/app_{name}_test"
+        wt = {"branch": "task-005-Task-005 plan/routes", "repo": "app"}
+        with mock.patch.dict(os.environ, {"FACTORY_TEST_DB_TEMPLATE": tpl}):
+            a = d.agent_env({"wt": wt})
+            b = d.agent_env({"wt": {"branch": "task-006-web-client", "repo": "app"}})
+            self.assertEqual(a["TEST_DATABASE_URL"], "postgres://u:p@localhost:5432/app_task_005_task_005_plan_routes_test")
+            self.assertNotEqual(a["TEST_DATABASE_URL"], b["TEST_DATABASE_URL"])  # two developers never share a database
+            self.assertTrue(a["TEST_DATABASE_URL"].endswith("_test"))  # the repository's setup refuses anything else
+            self.assertEqual(d.agent_env({"wt": None}), {})  # non-developer agents keep the default
+        self.assertEqual(d.agent_env({"wt": wt}), {})  # nothing configured: nothing changes
+        with mock.patch.dict(os.environ, {"FACTORY_TEST_DB_TEMPLATE": "no-placeholder"}):
+            self.assertEqual(d.agent_env({"wt": wt}), {})
+
     def test_learning_can_be_switched_off(self):
         import brain
         with mock.patch.dict(os.environ, {"FACTORY_LEARNING": "0"}):

@@ -545,13 +545,20 @@ class UsageAndModelTests(FactoryTestCase):
         usage = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000,
                  "cache_creation_input_tokens": 2000,
                  "cache_creation": {"ephemeral_5m_input_tokens": 2000, "ephemeral_1h_input_tokens": 0}}
+        # timestamps are relative to NOW: the collector only accepts a transcript that began after the invocation started, so fixed
+        # dates would make this test pass or fail depending on the clock
+        import datetime as _dt
+        base = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=30)
+
+        def ts(seconds):
+            return (base + _dt.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         lines = [
-            {"type": "user", "timestamp": "2026-12-12T10:00:00.000Z", "message": {"role": "user"}},
-            {"type": "assistant", "timestamp": "2026-12-12T10:00:02.500Z",
+            {"type": "user", "timestamp": ts(0), "message": {"role": "user"}},
+            {"type": "assistant", "timestamp": ts(2.5),
              "message": {"id": "msg_1", "model": "claude-sonnet-5-5", "usage": usage}},
-            {"type": "assistant", "timestamp": "2026-12-12T10:00:03.000Z",
+            {"type": "assistant", "timestamp": ts(3),
              "message": {"id": "msg_1", "model": "claude-sonnet-5-5", "usage": usage}},
-            {"type": "assistant", "timestamp": "2026-12-12T10:00:09.000Z",
+            {"type": "assistant", "timestamp": ts(9),
              "message": {"id": "msg_2", "model": "claude-unpriced-x", "usage": {"input_tokens": 5, "output_tokens": 7}}},
         ]
         (sub / "agent-abc123.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
@@ -580,11 +587,12 @@ class UsageAndModelTests(FactoryTestCase):
 
     def test_model_requests_are_validated_and_applied(self):
         inbox = self.tmp / "workspace/control/inbox"
+        builder_before = fx.resolve_model("builder")["model"]  # whatever the shipped config says; the request must not change it
         (inbox / "req-1.json").write_text(json.dumps({"id": "req-1", "type": "model_assign", "agent": "learning-agent",
                                                       "provider": "claude-code", "model": "sonnet"}))
         self.fx("inbox-apply", "req-1")
         self.assertEqual(fx.resolve_model("learning-agent")["model"], "sonnet")
-        self.assertEqual(fx.resolve_model("builder")["model"], "inherit")
+        self.assertEqual(fx.resolve_model("builder")["model"], builder_before)
         (inbox / "req-2.json").write_text(json.dumps({"id": "req-2", "type": "model_assign", "agent": "qa",
                                                       "provider": "claude-code", "model": "gpt-imaginary"}))
         self.refused("inbox-apply", "req-2", contains="not a supported model")
