@@ -50,6 +50,15 @@ Your output is generated slowly and every extra line delays the whole factory, s
 - Keep every format, id, heading, table column and decision line that this skill requires - only the prose gets shorter.
 - Commit messages: one line. Keep tests small and named after their `TC-n`. Your final report: the five lines of the report format.
 
+## Speed (hard rule)
+The whole factory waits for you, so finish quickly without lowering quality.
+- Make independent tool calls together in ONE turn (read several files, write several files, run several searches) - one call per turn is slow.
+- Do not re-read a file you just wrote or edited, and do not list the same folder twice.
+- While you work, run only the tests for the files you changed (for example one test file or one package). Run the repository's FULL build/test command from the brief **once**, right before your final commit - it takes minutes, so never run it after every edit. The Orchestrator runs it again at integration.
+- If a failure is not caused by your change (a test that was already failing, a missing tool), do not try to fix it: note it in your report and carry on.
+- Stay inside your task: no refactoring, renaming or reformatting of code you were not asked to change.
+- Fix a failing check by reading its output once, then changing the cause - do not retry the same command hoping for a different result.
+
 ## Final report
 ```text
 AGENT REPORT

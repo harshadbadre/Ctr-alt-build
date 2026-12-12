@@ -310,15 +310,60 @@ def needs_shim() -> bool:
     return not pnpm_works() or node_major() != 22
 
 
-def ensure_pnpm_shim(workdir: str | Path) -> Path | None:
-    """If pnpm is missing/broken or Node is not 22, create a tiny `pnpm` command that runs pnpm 10 on Node 22 through npx, and return
-    the folder to put first on PATH (so agents and the build check just say `pnpm`). Returns None when the machine already matches."""
+def local_node22(workdir: str | Path) -> Path | None:
+    """workdir/tools/node22 when it holds a real Node 22 and a pnpm: running them directly costs about a second per command, where
+    resolving them through npx costs several."""
+    d = Path(workdir) / "tools" / "node22"
+    exe = d / "bin" / ("node.exe" if os.name == "nt" else "node")
+    return d if exe.is_file() and (d / "node_modules" / "pnpm" / "bin" / "pnpm.cjs").is_file() else None
+
+
+def install_node22(workdir: str | Path, pnpm_version: str = "10") -> Path | None:
+    """Best effort, once: install Node 22 and pnpm into workdir/tools/node22 (a few tens of MB). Returns the folder, or None on failure
+    (the npx-based shim is then used instead)."""
+    d = Path(workdir) / "tools" / "node22"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "package.json").write_text('{"name":"tools","private":true}', encoding="utf-8")
+    try:
+        r = subprocess.run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts=false", "node@22", f"pnpm@{pnpm_version}"],
+                           cwd=d, capture_output=True, text=True, timeout=600, shell=(os.name == "nt"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    src = d / "node_modules" / "node" / "bin" / ("node.exe" if os.name == "nt" else "node")
+    if r.returncode != 0 or not src.is_file() or src.stat().st_size < 10_000_000:  # the package ships a tiny placeholder until its script runs
+        return None
+    (d / "bin").mkdir(exist_ok=True)
+    shutil.copy2(src, d / "bin" / src.name)
+    return local_node22(workdir)
+
+
+def pinned_pnpm(repo: str | Path) -> str:
+    """The pnpm version a repository pins in package.json (`packageManager`), so pnpm does not spend seconds switching versions."""
+    try:
+        m = re.match(r"pnpm@(\d+\.\d+\.\d+)", str(json.loads((Path(repo) / "package.json").read_text(encoding="utf-8")).get("packageManager", "")))
+        return m.group(1) if m else "10"
+    except (OSError, ValueError):
+        return "10"
+
+
+def ensure_pnpm_shim(workdir: str | Path, repo: str | Path | None = None) -> Path | None:
+    """If pnpm is missing/broken or Node is not 22, create a tiny `pnpm` command that runs pnpm on Node 22, and return the folder to put
+    first on PATH (so agents and the build check just say `pnpm`). Uses a local Node 22 install when there is one (installing it once
+    if possible), else npx. Returns None when the machine already matches."""
     if not needs_shim():
         return None
+    local = local_node22(workdir) or install_node22(workdir, pinned_pnpm(repo) if repo else "10")
     d = Path(workdir) / "tools" / "bin"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "pnpm.cmd").write_text(f"@echo off\r\n{PNPM_NPX} %*\r\n", encoding="utf-8")
-    (d / "pnpm").write_text(f'#!/bin/sh\nexec {PNPM_NPX} "$@"\n', encoding="utf-8")
+    if local:
+        loc = local.resolve()
+        node = loc / "bin" / ("node.exe" if os.name == "nt" else "node")
+        cjs = loc / "node_modules" / "pnpm" / "bin" / "pnpm.cjs"
+        (d / "pnpm.cmd").write_text(f'@echo off\r\nset "PATH={loc / "bin"};%PATH%"\r\n"{node}" "{cjs}" %*\r\n', encoding="utf-8")
+        (d / "pnpm").write_text(f'#!/bin/sh\nPATH="{(loc / "bin").as_posix()}:$PATH" exec "{node.as_posix()}" "{cjs.as_posix()}" "$@"\n', encoding="utf-8")
+    else:
+        (d / "pnpm.cmd").write_text(f"@echo off\r\n{PNPM_NPX} %*\r\n", encoding="utf-8")
+        (d / "pnpm").write_text(f'#!/bin/sh\nexec {PNPM_NPX} "$@"\n', encoding="utf-8")
     return d
 
 
@@ -368,7 +413,11 @@ def cmd_build() -> int:
         print("no build/test setup found here (no package.json, pnpm workspace, pyproject.toml, requirements.txt or tests/ folder)")
         return 1
     if "pnpm" in cmd and needs_shim():
-        cmd = cmd.replace("pnpm ", PNPM_NPX + " ")  # pnpm is missing/broken or Node is not 22: run pnpm 10 on Node 22
+        shim = os.environ.get("FACTORY_PNPM_SHIM_DIR")  # the fast `pnpm` shim the session put on PATH (a local Node 22)
+        if shim and (Path(shim) / "pnpm.cmd").is_file():
+            os.environ["PATH"] = f"{shim}{os.pathsep}{os.environ.get('PATH', '')}"
+        else:
+            cmd = cmd.replace("pnpm ", PNPM_NPX + " ")  # pnpm is missing/broken or Node is not 22: run pnpm 10 on Node 22 through npx
     env = dict(os.environ)
     envfile = os.environ.get("FACTORY_BUILD_ENV_FILE")  # e.g. the repository's .env with the database settings
     if envfile:

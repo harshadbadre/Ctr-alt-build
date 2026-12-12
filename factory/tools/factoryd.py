@@ -1209,11 +1209,12 @@ def main(argv=None) -> int:
             if not a.no_push:
                 os.environ["FACTORY_SHIP_PUSH"] = "1"  # every shipped job is pushed to origin, authenticated by the token
             spec = github.parse_repo(a.repo)
-            shim = github.ensure_pnpm_shim(jobctl.P.root / "workspace")
-            if shim:  # the machine's pnpm is broken: agents and the build check get a working `pnpm` first on PATH
-                os.environ["PATH"] = f"{shim}{os.pathsep}{os.environ.get('PATH', '')}"
-                print(f"pnpm is not usable here: using npx pnpm@10 through {shim}")
             dest = Path(a.dest) if a.dest else jobctl.P.root / "workspace" / "github" / spec["name"]
+            shim = github.ensure_pnpm_shim(jobctl.P.root / "workspace", dest)
+            if shim:  # the machine's pnpm/Node do not match: agents and the build check get a working `pnpm` on Node 22 first on PATH
+                os.environ["PATH"] = f"{shim}{os.pathsep}{os.environ.get('PATH', '')}"
+                os.environ["FACTORY_PNPM_SHIM_DIR"] = str(shim)
+                print(f"pnpm/Node on this machine do not match the project: using pnpm on Node 22 through {shim}")
             if (dest / ".env").exists():  # database settings etc. for the build/test check (which runs in separate worktrees)
                 os.environ.setdefault("FACTORY_BUILD_ENV_FILE", str((dest / ".env").resolve()))
             ptext = Path(a.problem_file).read_text(encoding="utf-8") if a.problem_file else None

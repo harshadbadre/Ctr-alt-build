@@ -209,7 +209,8 @@ class RepoTests(Base):
         with mock.patch.object(github, "pnpm_works", return_value=True), mock.patch.object(github, "node_major", return_value=22):
             self.assertIsNone(github.ensure_pnpm_shim(self.root / "ws"))  # a matching machine needs nothing
         for works, major in ((True, 26), (False, 22), (False, 26)):
-            with mock.patch.object(github, "pnpm_works", return_value=works), mock.patch.object(github, "node_major", return_value=major):
+            with mock.patch.object(github, "pnpm_works", return_value=works), mock.patch.object(github, "node_major", return_value=major), \
+                    mock.patch.object(github, "install_node22", return_value=None):  # no local Node 22: the npx form is used
                 d = github.ensure_pnpm_shim(self.root / "ws")
             self.assertEqual(d, self.root / "ws" / "tools" / "bin")
             self.assertIn("-p node@22 -p pnpm@10 pnpm", (d / "pnpm.cmd").read_text())
@@ -228,6 +229,44 @@ class RepoTests(Base):
                 os.chdir(cwd)
         self.assertIn("npx --yes -p node@22 -p pnpm@10 pnpm install", run.call_args[0][0])
         self.assertIn("pnpm -r --if-present typecheck", github.PNPM_CHECK)  # typecheck is part of the check now
+
+    def fake_node22(self, ws):
+        d = ws / "tools" / "node22"
+        exe = d / "bin" / ("node.exe" if os.name == "nt" else "node")
+        exe.parent.mkdir(parents=True)
+        exe.write_text("x")
+        cjs = d / "node_modules" / "pnpm" / "bin" / "pnpm.cjs"
+        cjs.parent.mkdir(parents=True)
+        cjs.write_text("x")
+        return d
+
+    def test_with_a_local_node_22_the_shim_runs_it_directly_instead_of_through_npx(self):
+        ws = self.root / "ws2"
+        d = self.fake_node22(ws)
+        self.assertEqual(github.local_node22(ws), d)
+        with mock.patch.object(github, "needs_shim", return_value=True), mock.patch.object(github, "install_node22") as inst:
+            shim = github.ensure_pnpm_shim(ws, self.root)
+        inst.assert_not_called()  # already installed: nothing is downloaded again
+        cmd = (shim / "pnpm.cmd").read_text()
+        self.assertNotIn("npx", cmd)
+        self.assertIn("pnpm.cjs", cmd)
+        self.assertIn(str((d / "bin").resolve()), cmd)  # Node 22 is first on PATH for every script pnpm runs
+        self.assertIn("pnpm.cjs", (shim / "pnpm").read_text())
+        self.assertIsNone(github.local_node22(self.root / "nowhere"))
+
+    def test_a_missing_local_node_22_is_installed_once_and_a_failed_install_falls_back_to_npx(self):
+        ws = self.root / "ws3"
+        with mock.patch.object(github, "needs_shim", return_value=True), mock.patch.object(github, "install_node22", return_value=None) as inst:
+            shim = github.ensure_pnpm_shim(ws, self.root)
+        inst.assert_called_once()
+        self.assertIn("npx --yes -p node@22 -p pnpm@10 pnpm", (shim / "pnpm.cmd").read_text())
+
+    def test_the_pnpm_version_a_repository_pins_is_used_so_pnpm_does_not_switch_versions(self):
+        (self.root / "package.json").write_text('{"packageManager": "pnpm@10.15.1"}')
+        self.assertEqual(github.pinned_pnpm(self.root), "10.15.1")
+        (self.root / "package.json").write_text('{"name": "x"}')
+        self.assertEqual(github.pinned_pnpm(self.root), "10")
+        self.assertEqual(github.pinned_pnpm(self.root / "missing"), "10")
 
     def test_a_problem_statement_in_a_subfolder_is_found_and_dependencies_are_skipped(self):
         d = self.root / "repo2"
