@@ -25,6 +25,22 @@ Approved `qa/test-cases.md`, `qa/traceability-matrix.md`, `build.md`, the integr
 5. `verification/defects-round-<n>.md` (always write it, even if there are no defects) holds a table `| Defect ID | Severity | Test Case | Status |` with `DEF-n` ids, severity exactly `critical`, `high`, `medium` or `low`, and the linked `TC-n`; below it add steps, expected vs actual and evidence per defect. Every `FAIL` row needs its `Defect ID` in that table. `BLOCKED` rows state the reason in `Actual result`.
 6. **Round 1** lists every approved case. **Retest rounds** (n>1, after the Builder's fixes): re-run every case that was not `PASS` in earlier rounds (they are required in the table) plus the relevant regression set, and write `verification/retest-round-<n-1>.md` summarising what was retested and why. Cases not re-listed keep their latest result. Never edit an earlier round's files.
 
+## Execution protocol (hard rule)
+You have a fixed turn budget for MANY cases. Work in exactly this order and do not improvise:
+1. **Setup (at most 8 turns).** Read only the repository README and API docs given in the brief. Start the application from the built worktree (a separate port if one is already used), confirm it answers, and obtain the sign-in tokens for the roles you need. Reuse a server that is already running and evidence an earlier attempt left in the evidence folder.
+2. **API cases (at most 12 turns).** Write ONE script for all API-level cases, saved in the evidence folder. It runs the cases in order and, for each case, writes its own evidence file `TC-<n>.log` (request, response, your verdict). Run it once; then fix and re-run only the cases that errored.
+3. **UI cases (at most 12 turns).** Write ONE browser-automation script (a browser is installed) for all UI-level cases: one evidence file per case (text, and a screenshot where useful). Run it once.
+4. **Report (immediately after).** Write `test-execution-round-<n>.md` from those results: every approved case exactly once, `Status` only `PASS`, `FAIL`, `BLOCKED` or `NOT_EXECUTED` (never `MANUAL` or any other word), an evidence path for every row, then the defects file.
+5. **Do not read application source code to decide what to test.** The expected result is in the approved test case. If a case is unclear, mark it `NOT_EXECUTED` and say why. Read source only to find an endpoint path the docs do not give.
+6. **At most about 3 turns on any single case.** A case you cannot run after one honest attempt is `BLOCKED` with the reason. A placeholder table with `NOT_EXECUTED` everywhere is a failure: execute the cases.
+
+## Retest rounds (hard rule)
+In a retest round (round 2 or later) the Orchestrator only requires the cases that did NOT pass in the previous round; every case that passed carries over. Keep the retest narrow and fast - finish in a fraction of round 1:
+- **Run only:** (a) the cases that did not pass last round, and (b) the regression set the Builder named in `build/fix-<round>-*.md` (its Acceptance line), plus the project's automated test suites once. Do **not** re-run other cases that already passed.
+- **Table:** list only the cases you actually ran this round, with real evidence for each. Cases you did not run are not listed (they stay PASS from the earlier round).
+- **Reuse:** reuse the setup, the scripts and the running application from the earlier round where they still apply; rebuild or restart only what the fix changed.
+- **Budget:** about 20 turns in total. Write the table as soon as these cases are done.
+
 ## Rules of evidence
 `PASS` requires evidence from an actual execution in this round. Environment down -> `BLOCKED`. Not run -> `NOT_EXECUTED`. Never infer a result from code reading or from the Builder's report.
 

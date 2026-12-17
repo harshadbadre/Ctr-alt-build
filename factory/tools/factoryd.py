@@ -283,7 +283,7 @@ class Driver:
                                secrets=[os.environ.get(k) for k in adapters.SECRET_ENV])
         log = self.jdir / "logs" / f"{ctx['inv']}-{agent}.transcript.jsonl"
         return self.adapter.run_agent(agent=agent, model=ctx["model"], system=system, brief=brief, sandbox=box,
-                                      tool_names=adapters.tools_for(agent_tools), max_turns=self.max_turns,
+                                      tool_names=adapters.tools_for(agent_tools), max_turns=self.turns_for(agent),
                                       transcript=log,
                                       extra={"worktree": str(wt_path) if wt_path else None,
                                              "job_dir": str(self.jdir.resolve()), "root": str(jobctl.P.root)})
@@ -300,6 +300,12 @@ class Driver:
                                     "cached_tokens": u["cached_tokens"], "timestamp": jobctl.now(),
                                     "duration": u["duration"], "status": u["status"], "cost": None,
                                     "invocation": ctx["inv"]}) + "\n")
+
+    TURN_FACTOR = {"qa-execution": 3, "verification": 2, "qa-analyser": 2}  # agents whose work is many small steps, not one coding task
+
+    def turns_for(self, agent: str) -> int:
+        """Turn limit for one agent run: the base limit, scaled up for agents that execute many test cases or read many documents."""
+        return int(self.max_turns * self.TURN_FACTOR.get(agent, 1))
 
     def agent_env(self, ctx: dict) -> dict:
         """Extra environment for one agent. FACTORY_TEST_DB_TEMPLATE (e.g. postgres://u:p@localhost:5432/app_{name}_test) gives each
@@ -541,6 +547,22 @@ class Driver:
                              "repository | branch slug | wave | test cases)")
         return out
 
+    def repo_doc_lines(self, paths: dict, names: list[str], budget: int = 9000) -> list[str]:
+        """Inline the repository's own how-to-run / API documents (read from the built application) into a brief, so an agent does not
+        spend turns discovering how to start the app, which accounts exist and which endpoints there are."""
+        out, used = [], 0
+        for k, base in paths.items():
+            for name in names:
+                f = Path(base) / name
+                if not f.is_file() or used >= budget:
+                    continue
+                text = adapters.LEAK_RE.sub("***", f.read_text(encoding="utf-8", errors="replace"))
+                part = text[: min(len(text), budget - used)]
+                out.append(f"--- {name} of the built application {k} (read for you; do not read it again) ---\n{part.rstrip()}"
+                           + ("\n...[cut: open the file for the rest]" if len(text) > len(part) else ""))
+                used += len(part)
+        return out
+
     def task_ids(self) -> list[str]:
         """The real task ids: one per file in tasks/ (task-001 ...) and build/ (fix-1-1 ...)."""
         return sorted(p.stem for d in ("tasks", "build") for p in (self.jdir / d).glob("*.md")
@@ -762,7 +784,10 @@ class Driver:
                                             if n > 1 else []), budget=9000),
                      *[f"BUILT APPLICATION {k}: {p} (run it from here; build command: {self.build_cmds.get(k, 'see README')})"
                        for k, p in paths.items()],
-                     f"EVIDENCE DIR: verification/evidence/round-{n}/ (real, non-empty files; one per PASS/FAIL case)",
+                     *self.repo_doc_lines(paths, ["README.md", "docs/api.md"], budget=16000),
+                     f"EVIDENCE DIR: verification/evidence/round-{n}/ (real, non-empty files; one per PASS/FAIL case). If files from an interrupted "
+                     "earlier attempt already exist there, read them and REUSE every result that is still valid instead of redoing those cases. "
+                     "Work through the cases in order and write the report table as you go; do not spend your turns building tooling.",
                      f"OUTPUTS: verification/test-execution-round-{n}.md, verification/defects-round-{n}.md"
                      + (f", verification/retest-round-{n - 1}.md" if n > 1 else "")]
             if n > 1:

@@ -314,6 +314,38 @@ class DriverEndToEnd(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FACTORY_TEST_DB_TEMPLATE": "no-placeholder"}):
             self.assertEqual(d.agent_env({"wt": wt}), {})
 
+    def test_agents_that_execute_many_cases_get_a_bigger_turn_budget(self):
+        d = factoryd.Driver(None, adapters.OpenAICompatAdapter(base_url="http://h/v1"), max_turns=100)
+        self.assertEqual(d.turns_for("backend-developer"), 100)  # a coding task keeps the base limit
+        self.assertEqual(d.turns_for("qa-execution"), 300)  # dozens of test cases, each run and recorded
+        self.assertEqual(d.turns_for("verification"), 200)
+        self.assertEqual(factoryd.Driver(None, adapters.OpenAICompatAdapter(base_url="http://h/v1"), max_turns=40).turns_for("qa-execution"), 120)
+
+    def test_a_command_that_leaves_a_server_running_returns_at_once_and_a_timeout_kills_the_command(self):
+        import time as _t
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:  # the leftover background child may still hold the folder
+            box = adapters.Sandbox(Path(t), [Path(t)], lambda p: None, lambda c: None)
+            child = 'import subprocess, sys; subprocess.Popen([sys.executable, "-c", "import time; time.sleep(40)"]); print("started")'
+            t0 = _t.time()
+            out = box.call("run_command", {"command": f'"{sys.executable}" -c \'{child}\'', "timeout_seconds": 60})
+            self.assertLess(_t.time() - t0, 20)  # not 40 s: the background child does not hold the call open
+            self.assertTrue(out.startswith("exit code 0"), out)
+            self.assertIn("started", out)
+            t0 = _t.time()
+            out = box.call("run_command", {"command": f'"{sys.executable}" -c "import time; time.sleep(60)"', "timeout_seconds": 3})
+            self.assertLess(_t.time() - t0, 25)
+            self.assertTrue(out.startswith("exit code 124"), out)
+            self.assertIn("TIMEOUT", out)
+            out = box.call("run_command", {"command": f'"{sys.executable}" -c "print(1+1)"'})  # an ordinary command is unchanged
+            self.assertIn("exit code 0", out)
+            self.assertIn("2", out)
+
+    def test_model_call_retries_are_configurable_for_a_flaky_connection(self):
+        self.assertEqual(adapters.OpenAICompatAdapter(base_url="http://h/v1").retries, 6)  # the default is unchanged
+        with mock.patch.dict(os.environ, {"FACTORY_LLM_RETRIES": "14"}):
+            self.assertEqual(adapters.OpenAICompatAdapter(base_url="http://h/v1").retries, 14)
+        self.assertEqual(adapters.OpenAICompatAdapter(base_url="http://h/v1", retries=3).retries, 3)  # an explicit value wins
+
     def test_learning_can_be_switched_off(self):
         import brain
         with mock.patch.dict(os.environ, {"FACTORY_LEARNING": "0"}):

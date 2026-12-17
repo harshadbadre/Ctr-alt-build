@@ -219,6 +219,10 @@ class Sandbox:
         return f"edited {path}"
 
     def t_run_command(self, command, timeout_seconds=300):
+        """Run a shell command. Its output goes to a temporary FILE, not a pipe: a server (or any process) the command leaves running in the
+        background keeps a pipe open for as long as it lives, which made the old pipe-based call wait for it - forever, since servers do not
+        exit. With a file the call returns as soon as the shell itself exits, and the background process keeps running. On a timeout the
+        command's whole process tree is killed."""
         why = self.shell_check(command)
         if why:
             return f"REFUSED: {why}"
@@ -226,16 +230,38 @@ class Sandbox:
         env.update(self.env_extra)
         shell = shutil.which("bash")
         argv = [shell, "-c", command] if shell else command
-        try:
-            r = subprocess.run(argv, shell=not shell, cwd=self.workdir, capture_output=True, text=True, env=env,
-                               encoding="utf-8", errors="replace", timeout=max(1, min(int(timeout_seconds or 300), 1800)))
-            out = (r.stdout or "") + (r.stderr or "")
-            code = r.returncode
-        except subprocess.TimeoutExpired as e:
-            out, code = ((e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")) \
-                + f"\nTIMEOUT after {timeout_seconds}s", 124
+        limit = max(1, min(int(timeout_seconds or 300), 1800))
+        timed_out = False
+        with tempfile.TemporaryFile() as sink:
+            kw = {"start_new_session": True} if os.name != "nt" else {}
+            proc = subprocess.Popen(argv, shell=not shell, cwd=self.workdir, stdin=subprocess.DEVNULL, stdout=sink,
+                                    stderr=subprocess.STDOUT, env=env, **kw)
+            try:
+                code = proc.wait(timeout=limit)
+            except subprocess.TimeoutExpired:
+                timed_out, code = True, 124
+                self._kill_tree(proc)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            sink.seek(0)
+            out = sink.read().decode("utf-8", "replace")
+        if timed_out:
+            out += f"\nTIMEOUT after {limit}s (the command was stopped)"
         out = out if len(out) <= MAX_OUT else out[:MAX_OUT // 2] + "\n...[truncated]...\n" + out[-MAX_OUT // 2:]
         return f"exit code {code}\n{out}"
+
+    @staticmethod
+    def _kill_tree(proc) -> None:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20)
+            else:
+                import signal
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            proc.kill()
 
 
 # --------------------------------------------------------------------------- #
@@ -244,13 +270,16 @@ class Sandbox:
 class OpenAICompatAdapter:
     name = "openai-compatible"
 
-    def __init__(self, base_url=None, api_key=None, mode="buildathon", timeout=None, retries=6, sleep=time.sleep,
+    def __init__(self, base_url=None, api_key=None, mode="buildathon", timeout=None, retries=None, sleep=time.sleep,
                  forbidden=DEFAULT_FORBIDDEN, fallback=None, clock=time.time):
         self.base_url = (base_url or os.environ.get("FACTORY_LLM_BASE_URL") or "").rstrip("/")
         self._key = api_key or os.environ.get("FACTORY_LLM_API_KEY") or self._key_from_file()
         # a shared model serves ~12-15 tokens/s: a long answer legitimately takes minutes, and a retried
         # request only adds load for everyone, so the default is generous
         timeout = timeout or float(os.environ.get("FACTORY_LLM_TIMEOUT") or 900)
+        # FACTORY_LLM_RETRIES: how many times one model call is retried (waits grow to 60 s). More patience on a flaky connection keeps an
+        # agent's conversation alive instead of failing it and starting a new agent from scratch.
+        retries = retries or int(os.environ.get("FACTORY_LLM_RETRIES") or 6)
         self.mode, self.timeout, self.retries, self.sleep, self.forbidden = mode, timeout, retries, sleep, forbidden
         if not self.base_url:
             raise AdapterError("configuration error: set FACTORY_LLM_BASE_URL (an OpenAI-compatible URL, "
